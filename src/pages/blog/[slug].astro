@@ -1,0 +1,99 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { sanityClient } from 'sanity:client';
+import { createImageUrlBuilder } from '@sanity/image-url';
+import { PortableText } from 'astro-portabletext';
+import { fetchSanity } from '../../lib/sanity';
+
+export async function getStaticPaths() {
+  const posts = await fetchSanity<{ slug: string }[]>(
+    `*[_type == "post" && defined(slug.current)]{ "slug": slug.current }`,
+  );
+  return (posts || []).map((p) => ({ params: { slug: p.slug } }));
+}
+
+const { slug } = Astro.params;
+
+const { projectId, dataset } = sanityClient.config();
+const urlFor = (source: any) =>
+  projectId && dataset
+    ? createImageUrlBuilder({ projectId, dataset }).image(source).width(1200).url()
+    : null;
+
+const fileUrl = (ref: string) => {
+  if (!projectId || !dataset || !ref) return null;
+  const parts = ref.replace('file-', '').split('-');
+  const ext = parts.pop();
+  return `https://cdn.sanity.io/files/${projectId}/${dataset}/${parts.join('-')}.${ext}`;
+};
+
+const post: any = await fetchSanity(
+  `*[_type == "post" && slug.current == $slug][0] {
+    title,
+    publishedAt,
+    excerpt,
+    category,
+    mainImage,
+    video,
+    body,
+  }`,
+  { slug },
+);
+
+const imgUrl = post?.mainImage ? urlFor(post.mainImage) : null;
+const videoUrl = post?.video?.asset?._ref ? fileUrl(post.video.asset._ref) : null;
+---
+
+{post ? (
+  <Layout title={`${post.title} — Blog`}>
+    <main class="min-h-screen px-6 py-16 md:px-12 lg:px-24">
+      <article class="mx-auto max-w-3xl">
+        <p class="mb-4 text-sm font-medium tracking-wide text-muted uppercase">
+          <a href="/blog" class="transition-colors hover:text-accent">Blog</a>
+          {post.category ? <> / {post.category}</> : null}
+        </p>
+        <h1 class="mb-4 font-display text-4xl font-semibold tracking-tight md:text-5xl">
+          {post.title}
+        </h1>
+        <p class="mb-8 text-muted">
+          {post.publishedAt
+            ? new Date(post.publishedAt).toLocaleDateString('en-US', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric',
+              })
+            : ''}
+        </p>
+
+        {imgUrl ? (
+          <img src={imgUrl} alt={post.title} class="mb-12 aspect-[16/9] w-full rounded-xl object-cover" />
+        ) : (
+          <div class="mb-12 aspect-[16/9] rounded-xl bg-gradient-to-br from-accent/20 to-accent/10" />
+        )}
+
+        {videoUrl && (
+          <video controls class="mb-12 w-full rounded-xl" preload="metadata">
+            <source src={videoUrl} type="video/mp4" />
+            Your browser does not support the video tag.
+          </video>
+        )}
+
+        {post.body ? (
+          <div class="prose prose-gray max-w-none text-foreground [&_h2]:mt-12 [&_h2]:font-display [&_h2]:text-2xl [&_h2]:font-semibold [&_p]:leading-relaxed [&_code]:text-accent">
+            <PortableText value={post.body} />
+          </div>
+        ) : (
+          <p class="text-muted">{post.excerpt}</p>
+        )}
+      </article>
+    </main>
+  </Layout>
+) : (
+  <Layout title="Post not found — Blog">
+    <main class="min-h-screen px-6 py-16 md:px-12 lg:px-24">
+      <div class="mx-auto max-w-3xl">
+        <p class="text-muted">Post not found.</p>
+      </div>
+    </main>
+  </Layout>
+)}
